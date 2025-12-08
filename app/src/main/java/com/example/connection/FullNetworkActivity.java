@@ -20,26 +20,23 @@ public class FullNetworkActivity extends AppCompatActivity {
     private TextView statusTextView;
     private boolean isServiceRunning = false;
 
-    // Lista uprawnień - Service potrzebuje ich, ale to Activity musi o nie poprosić!
     private final String[] REQUIRED_PERMISSIONS = {
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            // Nowe uprawnienie dla powiadomień w Android 13+ (Tiramisu)
             Manifest.permission.POST_NOTIFICATIONS
     };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main); // Zakładam, że layout się nie zmienił
+        setContentView(R.layout.activity_main);
 
-        statusTextView = findViewById(R.id.dataTextView); // Użyjemy tego pola do statusu
+        statusTextView = findViewById(R.id.dataTextView);
         Button startButton = findViewById(R.id.startButton);
         Button stopButton = findViewById(R.id.stopButton);
-        Button exportButton = findViewById(R.id.exportButton); // Możemy to na razie ukryć/wyłączyć
+        Button exportButton = findViewById(R.id.exportButton);
 
-        // UI Setup
         statusTextView.setText("Gotowy do uruchomienia serwisu.");
 
         startButton.setOnClickListener(v -> {
@@ -51,9 +48,6 @@ public class FullNetworkActivity extends AppCompatActivity {
         });
 
         stopButton.setOnClickListener(v -> stopNetworkService());
-
-        // Export jest teraz robiony na bieżąco do pliku przez Service,
-        // więc ten przycisk jest chwilowo zbędny, ale może służyć np. do wysłania pliku mailem.
         exportButton.setOnClickListener(v -> Toast.makeText(this, "Dane są zapisywane automatycznie w tle.", Toast.LENGTH_SHORT).show());
     }
 
@@ -63,7 +57,6 @@ public class FullNetworkActivity extends AppCompatActivity {
         Intent serviceIntent = new Intent(this, NetworkCollectionService.class);
         serviceIntent.setAction("START");
 
-        // Kluczowa różnica: Startujemy Foreground Service
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             ContextCompat.startForegroundService(this, serviceIntent);
         } else {
@@ -78,14 +71,13 @@ public class FullNetworkActivity extends AppCompatActivity {
     private void stopNetworkService() {
         Intent serviceIntent = new Intent(this, NetworkCollectionService.class);
         serviceIntent.setAction("STOP");
-        startService(serviceIntent); // Wysyłamy komendę STOP do serwisu
+        startService(serviceIntent);
 
         isServiceRunning = false;
         statusTextView.setText("STATUS: Zatrzymano.");
         Toast.makeText(this, "Zatrzymano zbieranie danych", Toast.LENGTH_SHORT).show();
     }
 
-    // --- Sekcja Uprawnień (Bez zmian - to musi zostać w Activity) ---
 
     private boolean checkPermissions() {
         for (String permission : REQUIRED_PERMISSIONS) {

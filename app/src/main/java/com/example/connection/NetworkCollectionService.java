@@ -57,42 +57,35 @@ import java.util.concurrent.Executor;
  */
 public class NetworkCollectionService extends Service {
 
-    // --- STAŁE ---
     private static final String TAG = "NetworkService";
     private static final String CHANNEL_ID = "NetworkMonitorChannel";
     private static final int NOTIFICATION_ID = 1;
-    private static final long POLL_INTERVAL_MS = 1000; // Częstotliwość próbkowania (1s)
-    private static final int AI_WINDOW_SIZE = 10;      // Rozmiar okna przesuwnego dla modelu
+    private static final long POLL_INTERVAL_MS = 1000;
+    private static final int AI_WINDOW_SIZE = 10;
     private static final float AI_ANOMALY_THRESHOLD = 0.15f;
 
-    // --- KOMPONENTY SYSTEMOWE ---
     private TelephonyManager telephonyManager;
     private LocationManager locationManager;
     private SensorManager sensorManager;
     private PowerManager.WakeLock wakeLock;
     private TelephonyCallback telephonyCallback;
 
-    // --- WĄTKI I HANDLERY ---
     private HandlerThread workerThread;
     private Handler workerHandler;
     private Runnable pollerTask;
 
-    // --- ZMIENNE STANU ---
     private FileOutputStream fileOutputStream;
     private boolean isLogging = false;
     private int currentDisplayNetworkType = TelephonyManager.NETWORK_TYPE_UNKNOWN;
 
-    // --- SENSORY I METRYKI ---
     private float currentLightLux = -1.0f;
     private long lastRxBytes = 0;
     private long lastTxBytes = 0;
     private long lastTrafficTime = 0;
 
-    // --- MODUŁ AI ---
     private AnomalyDetector anomalyDetector;
     private final LinkedList<float[]> dataWindow = new LinkedList<>();
 
-    // --- NASŁUCHIWANIE SENSORÓW ---
     private final SensorEventListener lightListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
@@ -101,10 +94,6 @@ public class NetworkCollectionService extends Service {
         @Override
         public void onAccuracyChanged(Sensor sensor, int accuracy) { }
     };
-
-    // ============================================================================================
-    // CYKL ŻYCIA SERWISU
-    // ============================================================================================
 
     @Override
     public void onCreate() {
@@ -142,7 +131,6 @@ public class NetworkCollectionService extends Service {
         super.onDestroy();
         Log.d(TAG, "Zatrzymywanie serwisu...");
 
-        // Zwolnienie zasobów w odwrotnej kolejności
         if (workerHandler != null && pollerTask != null) workerHandler.removeCallbacks(pollerTask);
         if (sensorManager != null) sensorManager.unregisterListener(lightListener);
         if (telephonyCallback != null) telephonyManager.unregisterTelephonyCallback(telephonyCallback);
@@ -167,10 +155,6 @@ public class NetworkCollectionService extends Service {
         return null;
     }
 
-    // ============================================================================================
-    // KONFIGURACJA (SETUP)
-    // ============================================================================================
-
     private void setupNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -185,7 +169,7 @@ public class NetworkCollectionService extends Service {
     private void setupPowerManagement() {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NetworkCollectionService::Wakelock");
-        wakeLock.acquire(); // Utrzymuj CPU włączone
+        wakeLock.acquire();
     }
 
     private void setupThreads() {
@@ -199,7 +183,6 @@ public class NetworkCollectionService extends Service {
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
 
-        // Konfiguracja sensora światła
         if (sensorManager != null) {
             Sensor lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
             if (lightSensor != null) {
@@ -207,7 +190,6 @@ public class NetworkCollectionService extends Service {
             }
         }
 
-        // Inicjalizacja statystyk ruchu
         lastRxBytes = TrafficStats.getMobileRxBytes();
         lastTxBytes = TrafficStats.getMobileTxBytes();
         lastTrafficTime = System.currentTimeMillis();
@@ -232,15 +214,10 @@ public class NetworkCollectionService extends Service {
         }
     }
 
-    // ============================================================================================
-    // LOGIKA ZBIERANIA DANYCH (POLLING)
-    // ============================================================================================
-
     private void registerCallbacks() {
         if (!hasPermissions()) return;
 
         telephonyCallback = new MyTelephonyCallback();
-        // Executor delegujący do wątku roboczego
         Executor serviceExecutor = command -> {
             if (workerHandler != null) workerHandler.post(command);
         };
@@ -261,13 +238,11 @@ public class NetworkCollectionService extends Service {
     }
 
     private void forceModemUpdate() {
-        // Sprawdzenie bezpieczeństwa - bez uprawnień kończymy działanie tej metody
         if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Brak uprawnień lokalizacyjnych - pomijam Active Poll");
             return;
         }
 
-        // Dla Androida 10+ (Q) wymuszamy odświeżenie
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Executor executor = command -> {
                 if (workerHandler != null) workerHandler.post(command);
@@ -289,14 +264,9 @@ public class NetworkCollectionService extends Service {
                 Log.e(TAG, "Wyjątek przy requestCellInfoUpdate", e);
             }
         } else {
-            // Dla starszych Androidów bierzemy dane z cache
             processAndSaveData(telephonyManager.getAllCellInfo(), "LegacyPoll");
         }
     }
-
-    // ============================================================================================
-    // PRZETWARZANIE I ZAPIS DANYCH
-    // ============================================================================================
 
     private void processAndSaveData(List<CellInfo> cellInfoList, String trigger) {
         if (!hasPermissions()) return;
@@ -305,20 +275,16 @@ public class NetworkCollectionService extends Service {
             JSONObject json = new JSONObject();
             long now = System.currentTimeMillis();
 
-            // 1. Metadane podstawowe
             json.put("timestamp_epoch", now);
             json.put("timestamp_human", new SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(new Date(now)));
             json.put("trigger", trigger);
 
-            // 2. Zbieranie danych telemetrycznych (Bateria, GPS, Ruch, Światło)
             gatherTelemetry(json);
 
-            // 3. Przetwarzanie komórek i logika AI
             if (cellInfoList != null) {
                 processCells(cellInfoList, json, now);
             }
 
-            // 4. Zapis do pliku
             writeToJsonFile(json);
 
         } catch (Exception e) {
@@ -327,21 +293,17 @@ public class NetworkCollectionService extends Service {
     }
     @android.annotation.SuppressLint("MissingPermission")
     private void gatherTelemetry(JSONObject json) throws JSONException {
-        // Bateria
         BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
         if (bm != null) {
             json.put("battery_level", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY));
         }
 
-        // Stan sieci (Teraz kod jest czysty)
         json.put("network_type_raw", telephonyManager.getDataNetworkType());
         json.put("network_type_refined", getRefinedNetworkType(telephonyManager.getDataNetworkType(), currentDisplayNetworkType));
         json.put("is_5g_nsa", currentDisplayNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA);
 
-        // Światło (Lux)
         json.put("light_lux", currentLightLux);
 
-        // GPS (Prędkość) - tu zostawiamy IF, bo to osobne uprawnienie lokalizacyjne
         if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             Location loc = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
             if (loc == null) loc = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
@@ -355,14 +317,12 @@ public class NetworkCollectionService extends Service {
             }
         }
 
-        // Ruch sieciowy
         long currentRx = TrafficStats.getMobileRxBytes();
         long currentTx = TrafficStats.getMobileTxBytes();
 
         if (currentRx == TrafficStats.UNSUPPORTED) currentRx = 0;
         if (currentTx == TrafficStats.UNSUPPORTED) currentTx = 0;
 
-        // Obliczamy deltę tylko jeśli to nie jest pierwszy pomiar
         long deltaRx = 0;
         long deltaTx = 0;
         if (lastRxBytes > 0 && currentRx >= lastRxBytes) {
@@ -387,13 +347,11 @@ public class NetworkCollectionService extends Service {
             cellData.put("is_registered", cell.isRegistered());
             cellData.put("timestamp", now);
 
-            // Zmienne pomocnicze dla AI
             float aiRsrp = -140.0f;
             float aiRsrq = -20.0f;
             float aiSinr = -10.0f;
             boolean readyForAi = false;
 
-            // --- LOGIKA 5G NR ---
             if (cell instanceof CellInfoNr) {
                 CellInfoNr nr = (CellInfoNr) cell;
                 CellSignalStrengthNr signal = (CellSignalStrengthNr) nr.getCellSignalStrength();
@@ -415,7 +373,6 @@ public class NetworkCollectionService extends Service {
                     readyForAi = true;
                 }
             }
-            // --- LOGIKA LTE ---
             else if (cell instanceof CellInfoLte) {
                 CellInfoLte lte = (CellInfoLte) cell;
                 CellSignalStrengthLte signal = lte.getCellSignalStrength();
@@ -429,7 +386,6 @@ public class NetworkCollectionService extends Service {
                 putSafe(cellData, "cqi", signal.getCqi());
                 putSafe(cellData, "timing_advance", signal.getTimingAdvance());
 
-                // LTE jako kotwica dla NSA - używamy do AI
                 if (cell.isRegistered() && isValid(signal.getRsrp())) {
                     aiRsrp = signal.getRsrp();
                     aiRsrq = signal.getRsrq();
@@ -438,7 +394,6 @@ public class NetworkCollectionService extends Service {
                 }
             }
 
-            // --- WNIOSKOWANIE AI (EDGE INFERENCE) ---
             if (readyForAi && anomalyDetector != null) {
                 runAiAnalysis(cellData, aiRsrp, aiRsrq, aiSinr);
             }
@@ -460,13 +415,11 @@ public class NetworkCollectionService extends Service {
             }
 
             if (dataWindow.size() == AI_WINDOW_SIZE) {
-                // Konwersja listy na macierz [10][3]
                 float[][] windowArray = new float[AI_WINDOW_SIZE][3];
                 for (int i = 0; i < AI_WINDOW_SIZE; i++) {
                     windowArray[i] = dataWindow.get(i);
                 }
 
-                // Wykonanie predykcji
                 float anomalyScore = anomalyDetector.analyze(windowArray);
 
                 cellData.put("ai_anomaly_score", anomalyScore);
@@ -482,14 +435,9 @@ public class NetworkCollectionService extends Service {
         }
     }
 
-    // ============================================================================================
-    // METODY POMOCNICZE (UTILS)
-    // ============================================================================================
-
     private void writeToJsonFile(JSONObject json) throws IOException {
         if (fileOutputStream != null) {
             fileOutputStream.write((json.toString() + "\n").getBytes());
-            // fileOutputStream.flush(); // Można odkomentować dla debugowania, ale częsty flush zużywa I/O
         }
     }
 
@@ -532,7 +480,6 @@ public class NetworkCollectionService extends Service {
                 .build();
     }
 
-    // Klasa wewnętrzna do Callbacków (wymagana przez API)
     private class MyTelephonyCallback extends TelephonyCallback implements
             TelephonyCallback.DisplayInfoListener {
         @Override

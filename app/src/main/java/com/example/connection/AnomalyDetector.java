@@ -28,7 +28,6 @@ public class AnomalyDetector {
         interpreter = new Interpreter(loadModelFile(context));
     }
 
-    // Ładowanie modelu z folderu assets
     private MappedByteBuffer loadModelFile(Context context) throws IOException {
         AssetFileDescriptor fileDescriptor = context.getAssets().openFd(MODEL_FILE);
         FileInputStream inputStream = new FileInputStream(fileDescriptor.getFileDescriptor());
@@ -44,23 +43,18 @@ public class AnomalyDetector {
      * @return Wynik anomalii (MSE - Błąd rekonstrukcji). Im wyższy, tym gorzej.
      */
     public float analyze(float[][] rawData) {
-        // 1. Przygotowanie wejścia: [Batch=1, Time=10, Features=3]
         float[][][] input = new float[1][10][3];
 
-        // Normalizacja danych (tak jak w Pythonie!)
         for (int i = 0; i < 10; i++) {
             input[0][i][0] = normalize(rawData[i][0], MIN_RSRP, MAX_RSRP);
             input[0][i][1] = normalize(rawData[i][1], MIN_RSRQ, MAX_RSRQ);
             input[0][i][2] = normalize(rawData[i][2], MIN_SNR, MAX_SNR);
         }
 
-        // 2. Przygotowanie wyjścia
         float[][][] output = new float[1][10][3];
 
-        // 3. Inferencja (Uruchomienie modelu)
         interpreter.run(input, output);
 
-        // 4. Obliczenie błędu (MSE - Mean Squared Error)
         float mse = 0.0f;
         for (int i = 0; i < 10; i++) {
             for (int j = 0; j < 3; j++) {
@@ -73,7 +67,6 @@ public class AnomalyDetector {
 
     private float normalize(float value, float min, float max) {
         float normalized = (value - min) / (max - min);
-        // Ograniczamy do 0-1 (clip), żeby nie wyjść poza zakres
         return Math.max(0.0f, Math.min(1.0f, normalized));
     }
 
