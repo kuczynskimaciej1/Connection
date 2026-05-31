@@ -83,7 +83,8 @@ public class NetworkCollectionService extends Service {
     private long lastTxBytes = 0;
     private long lastTrafficTime = 0;
 
-    private AnomalyDetector anomalyDetector;
+    //private AnomalyDetector anomalyDetector;
+    private DynamicAnomalyDetector aiModule;
     private final LinkedList<float[]> dataWindow = new LinkedList<>();
 
     private final SensorEventListener lightListener = new SensorEventListener() {
@@ -134,7 +135,8 @@ public class NetworkCollectionService extends Service {
         if (workerHandler != null && pollerTask != null) workerHandler.removeCallbacks(pollerTask);
         if (sensorManager != null) sensorManager.unregisterListener(lightListener);
         if (telephonyCallback != null) telephonyManager.unregisterTelephonyCallback(telephonyCallback);
-        if (anomalyDetector != null) anomalyDetector.close();
+        //if (anomalyDetector != null) anomalyDetector.close();
+        if (aiModule != null) aiModule.close();
         if (workerThread != null) workerThread.quitSafely();
 
         if (wakeLock != null && wakeLock.isHeld()) {
@@ -197,8 +199,10 @@ public class NetworkCollectionService extends Service {
 
     private void setupAiModule() {
         try {
-            anomalyDetector = new AnomalyDetector(this);
-            Log.d(TAG, "AI: Model załadowany pomyślnie.");
+            //anomalyDetector = new AnomalyDetector(this);
+            aiModule = new DynamicAnomalyDetector(this);
+            //Log.d(TAG, "AI: Model załadowany pomyślnie.");
+            Log.d(TAG, "AI: Dynamiczny model ODT 1D CNN załadowany pomyślnie.");
         } catch (IOException e) {
             Log.e(TAG, "AI: Błąd ładowania modelu TFLite!", e);
         }
@@ -394,7 +398,8 @@ public class NetworkCollectionService extends Service {
                 }
             }
 
-            if (readyForAi && anomalyDetector != null) {
+            //if (readyForAi && anomalyDetector != null) {
+            if (readyForAi && aiModule != null) {
                 runAiAnalysis(cellData, aiRsrp, aiRsrq, aiSinr);
             }
 
@@ -414,20 +419,40 @@ public class NetworkCollectionService extends Service {
                 dataWindow.removeFirst();
             }
 
-            if (dataWindow.size() == AI_WINDOW_SIZE) {
+            if (dataWindow.size() == AI_WINDOW_SIZE && aiModule != null) {
                 float[][] windowArray = new float[AI_WINDOW_SIZE][3];
                 for (int i = 0; i < AI_WINDOW_SIZE; i++) {
                     windowArray[i] = dataWindow.get(i);
                 }
 
-                float anomalyScore = anomalyDetector.analyze(windowArray);
+                try {
+                    // 1. Wnioskowanie (Inference) - ocena bieżącego błędu rekonstrukcji
+                    float inferenceLoss = aiModule.infer(windowArray);
+                    boolean isAnomaly = inferenceLoss > AI_ANOMALY_THRESHOLD;
 
-                cellData.put("ai_anomaly_score", anomalyScore);
-                boolean isAnomaly = anomalyScore > AI_ANOMALY_THRESHOLD;
-                cellData.put("ai_status", isAnomaly ? "ANOMALY" : "NORMAL");
+                    // 2. Zapis wyników oceny do JSON (podstawa do wykresów offline)
+                    cellData.put("ai_inference_loss", inferenceLoss);
+                    cellData.put("ai_is_anomaly", isAnomaly);
 
-                if (isAnomaly) {
-                    Log.w(TAG, "!!! WYKRYTO ANOMALIĘ !!! Score: " + anomalyScore);
+                    if (isAnomaly) {
+                        cellData.put("ai_status", "ANOMALY");
+                        cellData.put("ai_action", "inference_only");
+                        Log.w(TAG, "!!! WYKRYTO ANOMALIĘ !!! Score: " + inferenceLoss);
+                        // Nie douczamy modelu - anomalia to nie jest normalny stan sieci
+                    } else {
+                        cellData.put("ai_status", "NORMAL");
+                        cellData.put("ai_action", "trained");
+
+                        // 3. Sieć jest zdrowa - DOUCZAMY MODEL do lokalnych warunków (Online Learning)
+                        float trainLoss = aiModule.train(windowArray);
+
+                        // Zapisujemy loss po treningu do analizy zbieżności modelu
+                        cellData.put("ai_train_loss", trainLoss);
+                        Log.d(TAG, "AI Online Learning - Wytrenowano okno, strata: " + trainLoss);
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, "Błąd podczas inferencji/treningu AI: " + e.getMessage(), e);
+                    cellData.put("ai_status", "ERROR");
                 }
             } else {
                 cellData.put("ai_status", "BUFFERING");

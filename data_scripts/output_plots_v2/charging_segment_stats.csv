@@ -1,0 +1,5 @@
+segment,samples,score_mean,score_max,anomalies,speed_mean,primary_rsrp_mean,primary_rsrq_mean,primary_rssnr_mean
+unknown,1.0,,,0.0,0.0,-110.0,-15.0,-1.0
+possibly_charging,1585.0,0.050816,0.12540215253829956,0.0,46.399321,-94.328707,-11.846057,5.185211
+discharging,48115.0,0.053763,0.13200776278972626,0.0,29.708458,-93.895646,-11.498597,5.918449
+charging,40.0,0.044284,0.08914443850517273,0.0,31.2579,-87.4,-11.95,4.259259

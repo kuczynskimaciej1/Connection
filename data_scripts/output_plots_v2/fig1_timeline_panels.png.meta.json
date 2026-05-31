@@ -1,0 +1,4 @@
+{
+  "caption": "Fig. 1. Reconstruction error and trip context over time",
+  "description": "Four-panel timeline with MSE, speed, light level, and battery level aggregated into 5-minute windows."
+}
