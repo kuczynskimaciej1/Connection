@@ -86,6 +86,10 @@ public class NetworkCollectionService extends Service {
     private static final long LOG_FILE_SIZE_LIMIT = 10 * 1024 * 1024; // 10 MB
     private File currentLogFile; // Przechowujmy referencję do aktualnego pliku
 
+    private Integer hiddenCsiRsrp = null;
+    private Integer hiddenCsiRsrq = null;
+    private Integer hiddenCsiSinr = null;
+
     private final SensorEventListener lightListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
@@ -183,7 +187,8 @@ public class NetworkCollectionService extends Service {
         if (sensorManager != null) {
             Sensor lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
             if (lightSensor != null) {
-                sensorManager.registerListener(lightListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
+                // 0 na końcu wymusza natychmiastowe przerwanie (interrupt) i wyłącza buforowanie sprzętowe
+                sensorManager.registerListener(lightListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL, 0);
             }
         }
 
@@ -349,6 +354,10 @@ public class NetworkCollectionService extends Service {
         json.put("traffic_rx_bytes", deltaRx);
         json.put("traffic_tx_bytes", deltaTx);
 
+        json.put("hidden_5g_csi_rsrp", hiddenCsiRsrp == null ? JSONObject.NULL : hiddenCsiRsrp);
+        json.put("hidden_5g_csi_rsrq", hiddenCsiRsrq == null ? JSONObject.NULL : hiddenCsiRsrq);
+        json.put("hidden_5g_csi_sinr", hiddenCsiSinr == null ? JSONObject.NULL : hiddenCsiSinr);
+
         lastRxBytes = currentRx != TrafficStats.UNSUPPORTED ? currentRx : lastRxBytes;
         lastTxBytes = currentTx != TrafficStats.UNSUPPORTED ? currentTx : lastTxBytes;
     }
@@ -497,10 +506,36 @@ public class NetworkCollectionService extends Service {
     }
 
     private class MyTelephonyCallback extends TelephonyCallback implements
-            TelephonyCallback.DisplayInfoListener {
+            TelephonyCallback.DisplayInfoListener,
+            TelephonyCallback.SignalStrengthsListener { // <-- DODANE
+
         @Override
         public void onDisplayInfoChanged(@NonNull TelephonyDisplayInfo displayInfo) {
             currentDisplayNetworkType = displayInfo.getOverrideNetworkType();
+        }
+
+        // <-- NOWA METODA -->
+        @Override
+        public void onSignalStrengthsChanged(@NonNull android.telephony.SignalStrength signalStrength) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                boolean found5G = false;
+                for (android.telephony.CellSignalStrength css : signalStrength.getCellSignalStrengths()) {
+                    if (css instanceof android.telephony.CellSignalStrengthNr) {
+                        android.telephony.CellSignalStrengthNr nrSig = (android.telephony.CellSignalStrengthNr) css;
+
+                        hiddenCsiRsrp = nrSig.getCsiRsrp() != 2147483647 ? nrSig.getCsiRsrp() : null;
+                        hiddenCsiRsrq = nrSig.getCsiRsrq() != 2147483647 ? nrSig.getCsiRsrq() : null;
+                        hiddenCsiSinr = nrSig.getCsiSinr() != 2147483647 ? nrSig.getCsiSinr() : null;
+                        found5G = true;
+                    }
+                }
+                // Resetuj, jeśli modem zgubił 5G
+                if (!found5G) {
+                    hiddenCsiRsrp = null;
+                    hiddenCsiRsrq = null;
+                    hiddenCsiSinr = null;
+                }
+            }
         }
     }
 }
