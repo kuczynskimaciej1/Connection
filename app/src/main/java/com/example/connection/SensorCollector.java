@@ -5,156 +5,133 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Handler;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
+/**
+ * Czujniki agregowane w oknie między rekordami (zwykle 1 s): średnia / odchylenie / maksimum
+ * modułu przyspieszenia i prędkości kątowej, min/średnia/max natężenia światła.
+ * Wcześniej zapisywana była tylko ostatnia próbka z SENSOR_DELAY_FASTEST - przypadkowa
+ * i kosztowna energetycznie. Teraz ~50 Hz (SENSOR_DELAY_GAME).
+ */
 public class SensorCollector implements SensorEventListener {
+
+    private static final float GRAVITY = SensorManager.STANDARD_GRAVITY;
 
     private final SensorManager sensorManager;
 
-    private volatile Float lightLux;
+    private final Stats accel = new Stats();   // |a| - g  [m/s^2]
+    private final Stats gyro = new Stats();    // |omega| [rad/s]
+    private final Stats light = new Stats();   // lux
 
-    private volatile Float accelX;
-    private volatile Float accelY;
-    private volatile Float accelZ;
-
-    private volatile Float gyroX;
-    private volatile Float gyroY;
-    private volatile Float gyroZ;
-
-    private volatile Float magX;
-    private volatile Float magY;
-    private volatile Float magZ;
-
-    private volatile Float pressure;
-
-    private volatile Float ambientTemperature;
-
-    private volatile Float relativeHumidity;
-
-    private volatile Float proximity;
+    private float lastLux = Float.NaN;
+    private float lastPressure = Float.NaN;
+    private float lastProximity = Float.NaN;
+    private float maxProximityRange = Float.NaN;
 
     public SensorCollector(Context context) {
-        sensorManager =
-                (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+        sensorManager = context.getSystemService(SensorManager.class);
     }
 
-    public void start() {
-
-        register(Sensor.TYPE_LIGHT);
-
-        register(Sensor.TYPE_ACCELEROMETER);
-
-        register(Sensor.TYPE_GYROSCOPE);
-
-        register(Sensor.TYPE_MAGNETIC_FIELD);
-
-        register(Sensor.TYPE_PRESSURE);
-
-        register(Sensor.TYPE_AMBIENT_TEMPERATURE);
-
-        register(Sensor.TYPE_RELATIVE_HUMIDITY);
-
-        register(Sensor.TYPE_PROXIMITY);
+    public void start(Handler handler) {
+        register(Sensor.TYPE_ACCELEROMETER, SensorManager.SENSOR_DELAY_GAME, handler);
+        register(Sensor.TYPE_GYROSCOPE, SensorManager.SENSOR_DELAY_GAME, handler);
+        register(Sensor.TYPE_LIGHT, SensorManager.SENSOR_DELAY_NORMAL, handler);
+        register(Sensor.TYPE_PRESSURE, SensorManager.SENSOR_DELAY_NORMAL, handler);
+        Sensor prox = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY);
+        if (prox != null) maxProximityRange = prox.getMaximumRange();
+        register(Sensor.TYPE_PROXIMITY, SensorManager.SENSOR_DELAY_NORMAL, handler);
     }
 
     public void stop() {
         sensorManager.unregisterListener(this);
     }
 
-    private void register(int sensorType) {
-
-        Sensor sensor = sensorManager.getDefaultSensor(sensorType);
-
-        if (sensor != null) {
-
-            sensorManager.registerListener(
-                    this,
-                    sensor,
-                    SensorManager.SENSOR_DELAY_FASTEST,
-                    0
-            );
-
-        }
+    private void register(int type, int delay, Handler handler) {
+        Sensor sensor = sensorManager.getDefaultSensor(type);
+        if (sensor != null) sensorManager.registerListener(this, sensor, delay, handler);
     }
 
+    /** Zwraca statystyki okna i rozpoczyna nowe okno. Wywoływane z tego samego wątku co onSensorChanged. */
     public JSONObject collect() throws JSONException {
-
         JSONObject json = new JSONObject();
-
-        JsonUtils.putSafe(json, "light_lux", lightLux);
-
-        JsonUtils.putSafe(json, "accelerometer_x", accelX);
-        JsonUtils.putSafe(json, "accelerometer_y", accelY);
-        JsonUtils.putSafe(json, "accelerometer_z", accelZ);
-
-        JsonUtils.putSafe(json, "gyroscope_x", gyroX);
-        JsonUtils.putSafe(json, "gyroscope_y", gyroY);
-        JsonUtils.putSafe(json, "gyroscope_z", gyroZ);
-
-        JsonUtils.putSafe(json, "magnetic_field_x", magX);
-        JsonUtils.putSafe(json, "magnetic_field_y", magY);
-        JsonUtils.putSafe(json, "magnetic_field_z", magZ);
-
-        JsonUtils.putSafe(json, "pressure_hpa", pressure);
-
-        JsonUtils.putSafe(json, "ambient_temperature_c", ambientTemperature);
-
-        JsonUtils.putSafe(json, "relative_humidity", relativeHumidity);
-
-        JsonUtils.putSafe(json, "proximity_cm", proximity);
-
+        json.put("accel_dyn", accel.toJson());
+        json.put("gyro", gyro.toJson());
+        json.put("light_lux", light.toJson());
+        JsonUtils.putSafe(json, "light_lux_last", lastLux);
+        JsonUtils.putSafe(json, "pressure_hpa", lastPressure);
+        JsonUtils.putSafe(json, "proximity_cm", lastProximity);
+        // Zbliżeniowy często jest binarny: wartość < zakresu = coś blisko (kieszeń, uchwyt)
+        if (!Float.isNaN(lastProximity) && !Float.isNaN(maxProximityRange)) {
+            json.put("proximity_near", lastProximity < maxProximityRange);
+        }
+        accel.reset();
+        gyro.reset();
+        light.reset();
         return json;
     }
 
     @Override
-    public void onSensorChanged(SensorEvent event) {
-
-        switch (event.sensor.getType()) {
-
-            case Sensor.TYPE_LIGHT:
-                lightLux = event.values[0];
-                break;
-
+    public void onSensorChanged(SensorEvent e) {
+        float[] v = e.values;
+        switch (e.sensor.getType()) {
             case Sensor.TYPE_ACCELEROMETER:
-                accelX = event.values[0];
-                accelY = event.values[1];
-                accelZ = event.values[2];
+                accel.add(Math.abs((float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - GRAVITY));
                 break;
-
             case Sensor.TYPE_GYROSCOPE:
-                gyroX = event.values[0];
-                gyroY = event.values[1];
-                gyroZ = event.values[2];
+                gyro.add((float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
                 break;
-
-            case Sensor.TYPE_MAGNETIC_FIELD:
-                magX = event.values[0];
-                magY = event.values[1];
-                magZ = event.values[2];
+            case Sensor.TYPE_LIGHT:
+                lastLux = v[0];
+                light.add(v[0]);
                 break;
-
             case Sensor.TYPE_PRESSURE:
-                pressure = event.values[0];
+                lastPressure = v[0];
                 break;
-
-            case Sensor.TYPE_AMBIENT_TEMPERATURE:
-                ambientTemperature = event.values[0];
-                break;
-
-            case Sensor.TYPE_RELATIVE_HUMIDITY:
-                relativeHumidity = event.values[0];
-                break;
-
             case Sensor.TYPE_PROXIMITY:
-                proximity = event.values[0];
+                lastProximity = v[0];
                 break;
         }
     }
 
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    }
 
+    /** Statystyki strumieniowe (Welford). */
+    static final class Stats {
+        int n;
+        double mean, m2;
+        float min = Float.NaN, max = Float.NaN;
+
+        void add(float x) {
+            n++;
+            double d = x - mean;
+            mean += d / n;
+            m2 += d * (x - mean);
+            if (Float.isNaN(min) || x < min) min = x;
+            if (Float.isNaN(max) || x > max) max = x;
+        }
+
+        void reset() {
+            n = 0;
+            mean = 0;
+            m2 = 0;
+            min = Float.NaN;
+            max = Float.NaN;
+        }
+
+        JSONObject toJson() throws JSONException {
+            JSONObject o = new JSONObject();
+            o.put("n", n);
+            if (n == 0) return o;
+            o.put("mean", mean);
+            JsonUtils.putSafe(o, "std", n > 1 ? Math.sqrt(m2 / (n - 1)) : null);
+            JsonUtils.putSafe(o, "min", min);
+            JsonUtils.putSafe(o, "max", max);
+            return o;
+        }
     }
 }

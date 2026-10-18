@@ -5,6 +5,7 @@ import android.os.Build;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+/** Statyczne informacje o urządzeniu - zapisywane raz, w nagłówku pliku sesji. */
 public class DeviceCollector {
 
     public JSONObject collect() throws JSONException {
@@ -24,16 +25,16 @@ public class DeviceCollector {
         JsonUtils.putSafe(json, "fingerprint", Build.FINGERPRINT);
         JsonUtils.putSafe(json, "bootloader", Build.BOOTLOADER);
         JsonUtils.putSafe(json, "radio", Build.getRadioVersion());
+        JsonUtils.putSafe(json, "soc_manufacturer", Build.SOC_MANUFACTURER);
+        JsonUtils.putSafe(json, "soc_model", Build.SOC_MODEL);
 
         JsonUtils.putSafe(json, "sdk_int", Build.VERSION.SDK_INT);
         JsonUtils.putSafe(json, "release", Build.VERSION.RELEASE);
         JsonUtils.putSafe(json, "codename", Build.VERSION.CODENAME);
         JsonUtils.putSafe(json, "incremental", Build.VERSION.INCREMENTAL);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            JsonUtils.putSafe(json, "base_os", Build.VERSION.BASE_OS);
-            JsonUtils.putSafe(json, "security_patch", Build.VERSION.SECURITY_PATCH);
-        }
+        JsonUtils.putSafe(json, "base_os", Build.VERSION.BASE_OS);
+        JsonUtils.putSafe(json, "security_patch", Build.VERSION.SECURITY_PATCH);
 
         JsonUtils.putSafe(json, "supported_abis", Build.SUPPORTED_ABIS);
         JsonUtils.putSafe(json, "supported_32bit_abis", Build.SUPPORTED_32_BIT_ABIS);

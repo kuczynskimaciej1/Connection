@@ -1,3 +1,25 @@
 <resources>
     <string name="app_name">Connection</string>
+    <string name="title">Zbieranie danych sieci komórkowej</string>
+    <string name="label_hint">Etykieta telefonu (np. Różowy)</string>
+    <string name="note_hint">Notatka do sesji (trasa, ustawienia roamingu…)</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="share">Udostępnij</string>
+    <string name="battery_opt_disable">Wyłącz optymalizację baterii (zalecane do pomiarów)</string>
+    <string name="battery_opt_enable">Włącz ponownie optymalizację baterii…</string>
+    <string name="traffic_title">Generator ruchu (domyślnie wyłączony)</string>
+    <string name="traffic_warning">Generuje ruch danych przez sieć komórkową. Na kartach bez pakietu danych może naliczać opłaty - używaj w sieci laboratoryjnej lub z pakietem. Ustawienia obowiązują od następnego startu.</string>
+    <string name="latency_enable">Pomiar RTT (TCP connect) co N s</string>
+    <string name="host_hint">Host</string>
+    <string name="port_hint">Port</string>
+    <string name="interval_hint">co [s]</string>
+    <string name="download_enable">Okresowe pobieranie (przepływność)</string>
+    <string name="url_hint">URL pliku do pobrania (np. http://10.45.0.1/100MB.bin)</string>
+    <string name="download_interval_hint">co [s]</string>
+    <string name="download_max_hint">max [s]</string>
+    <string name="budget_hint">limit sesji [MB]</string>
+    <string name="download_max_mb_hint">seria [MB]</string>
+    <string name="preset_keep">Preset: utrzymuj połączenie (5G)</string>
+    <string name="preset_off">Wyłącz ruch</string>
 </resources>

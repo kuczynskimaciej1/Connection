@@ -30,7 +30,8 @@ public final class JsonUtils {
 
         if (value instanceof Long) {
             long v = (Long) value;
-            if (v == Long.MAX_VALUE) {
+            // MAX_VALUE = CellInfo.UNAVAILABLE_LONG, MIN_VALUE = brak wsparcia (np. BATTERY_PROPERTY_ENERGY_COUNTER)
+            if (v == Long.MAX_VALUE || v == Long.MIN_VALUE) {
                 json.put(key, JSONObject.NULL);
             } else {
                 json.put(key, v);
@@ -133,7 +134,7 @@ public final class JsonUtils {
         if (value instanceof Integer && ((Integer) value) == Integer.MAX_VALUE)
             return JSONObject.NULL;
 
-        if (value instanceof Long && ((Long) value) == Long.MAX_VALUE)
+        if (value instanceof Long && (((Long) value) == Long.MAX_VALUE || ((Long) value) == Long.MIN_VALUE))
             return JSONObject.NULL;
 
         if (value instanceof Float) {

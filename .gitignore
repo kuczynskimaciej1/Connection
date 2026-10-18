@@ -13,3 +13,16 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Python
+venv/
+.venv/
+__pycache__/
+
+# Article: full-precision data contains private locations - publish only article/public/
+article/clean/
+article/privacy_zones.local.json
+
+# Not for the public repository: manuscript/analysis and the doctoral plan
+article/
+docs/PLAN_EKSPERYMENTOW.md
