@@ -44,6 +44,13 @@ public final class CollectorSettings {
         cfg.downloadMaxBytes = p.getLong("tg_download_max_bytes", cfg.downloadMaxBytes);
         cfg.budgetBytes = p.getLong("tg_budget", cfg.budgetBytes);
         cfg.preset = p.getString("tg_preset", cfg.preset);
+        cfg.uploadEnabled = p.getBoolean("tg_upload", false);
+        cfg.uploadUrl = p.getString("tg_upload_url", cfg.uploadUrl);
+        cfg.uploadToken = p.getString("fl_token", "");
+        cfg.uploadIntervalS = p.getInt("tg_upload_interval", cfg.uploadIntervalS);
+        cfg.uploadSizes = p.getString("tg_upload_sizes", cfg.uploadSizes);
+        cfg.uploadMaxS = p.getInt("tg_upload_max", cfg.uploadMaxS);
+        cfg.uploadPhone = getLabel(c);
         return cfg;
     }
 
@@ -60,6 +67,39 @@ public final class CollectorSettings {
                 .putLong("tg_download_max_bytes", cfg.downloadMaxBytes)
                 .putLong("tg_budget", cfg.budgetBytes)
                 .putString("tg_preset", cfg.preset)
+                .putBoolean("tg_upload", cfg.uploadEnabled)
+                .putString("tg_upload_url", cfg.uploadUrl)
+                .putInt("tg_upload_interval", cfg.uploadIntervalS)
+                .putString("tg_upload_sizes", cfg.uploadSizes)
+                .putInt("tg_upload_max", cfg.uploadMaxS)
                 .apply();
+    }
+
+    // 2026-11-08: profil sesji i klient FL (ujednolicenie z FmlPhone)
+
+    /** teren | energia | fl */
+    public static String getProfile(Context c) {
+        return prefs(c).getString("profile", "teren");
+    }
+
+    public static void setProfile(Context c, String v) {
+        prefs(c).edit().putString("profile", v).apply();
+    }
+
+    /** Wspólny token mostu FL i sondy UL (przechowywany tylko w prywatnych ustawieniach aplikacji). */
+    public static String getFlToken(Context c) {
+        return prefs(c).getString("fl_token", "");
+    }
+
+    public static void setFlToken(Context c, String v) {
+        prefs(c).edit().putString("fl_token", v == null ? "" : v.trim()).apply();
+    }
+
+    public static String getFlUrl(Context c) {
+        return prefs(c).getString("fl_url", "");
+    }
+
+    public static void setFlUrl(Context c, String v) {
+        prefs(c).edit().putString("fl_url", v == null ? "" : v.trim()).apply();
     }
 }

@@ -11,7 +11,10 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.Spinner;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -40,6 +43,12 @@ public class FullNetworkActivity extends AppCompatActivity {
     private EditText labelEdit, noteEdit;
     private CheckBox latencyCheck, downloadCheck;
     private EditText hostEdit, portEdit, latencyIntervalEdit, urlEdit, downloadIntervalEdit, downloadMaxEdit, downloadMaxMbEdit, budgetEdit;
+    // 2026-11-08: sonda UL, profil, scenariusz i klient FL (ujednolicenie z FmlPhone)
+    private CheckBox uploadCheck, flCellularCheck;
+    private EditText uploadUrlEdit, uploadIntervalEdit, uploadSizesEdit, uploadMaxEdit, modeEdit, flUrlEdit, flTokenEdit, flThreadsEdit;
+    private Spinner profileSpinner, protocolSpinner;
+    private static final String[] PROFILES = {"teren", "energia", "fl"};
+    private static final String[] PROTOCOLS = {"none", "rest", "load", "throttle", "noservice", "flower"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refresher = new Runnable() {
@@ -71,6 +80,20 @@ public class FullNetworkActivity extends AppCompatActivity {
         downloadMaxMbEdit = findViewById(R.id.downloadMaxMbEdit);
         budgetEdit = findViewById(R.id.budgetEdit);
         trafficEstimateText = findViewById(R.id.trafficEstimateText);
+        uploadCheck = findViewById(R.id.uploadCheck);
+        uploadUrlEdit = findViewById(R.id.uploadUrlEdit);
+        uploadIntervalEdit = findViewById(R.id.uploadIntervalEdit);
+        uploadSizesEdit = findViewById(R.id.uploadSizesEdit);
+        uploadMaxEdit = findViewById(R.id.uploadMaxEdit);
+        profileSpinner = findViewById(R.id.profileSpinner);
+        protocolSpinner = findViewById(R.id.protocolSpinner);
+        modeEdit = findViewById(R.id.modeEdit);
+        flUrlEdit = findViewById(R.id.flUrlEdit);
+        flTokenEdit = findViewById(R.id.flTokenEdit);
+        flThreadsEdit = findViewById(R.id.flThreadsEdit);
+        flCellularCheck = findViewById(R.id.flCellularCheck);
+        profileSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PROFILES));
+        protocolSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PROTOCOLS));
 
         loadSettings();
 
@@ -85,6 +108,29 @@ public class FullNetworkActivity extends AppCompatActivity {
         batteryButton.setOnClickListener(v -> toggleBatteryOptimization());
         findViewById(R.id.presetKeepButton).setOnClickListener(v -> applyPreset(TrafficGenerator.Config.keepConnected5g()));
         findViewById(R.id.presetOffButton).setOnClickListener(v -> applyPreset(TrafficGenerator.Config.off()));
+        findViewById(R.id.presetFieldButton).setOnClickListener(v -> {
+            TrafficGenerator.Config c = TrafficGenerator.Config.fieldFl();
+            String fl = flUrlEdit.getText().toString().trim().replaceAll("/+$", "");
+            if (!fl.isEmpty()) c.uploadUrl = fl + "/probe";
+            applyPreset(c);
+        });
+
+        // Uruchomienie z adb (jak w FmlPhone): am start -n com.example.connection/.FullNetworkActivity
+        //   --es profile energia --es protocol load --es label Rozowy --el seed 1 [--es url … --es token … --es net cellular]
+        Intent i = getIntent();
+        if (i != null && i.hasExtra("profile")) {
+            if (i.hasExtra("label")) labelEdit.setText(i.getStringExtra("label"));
+            if (i.hasExtra("note")) noteEdit.setText(i.getStringExtra("note"));
+            select(profileSpinner, PROFILES, i.getStringExtra("profile"));
+            if (i.hasExtra("protocol")) select(protocolSpinner, PROTOCOLS, i.getStringExtra("protocol"));
+            if (i.hasExtra("mode")) modeEdit.setText(i.getStringExtra("mode"));
+            if (i.hasExtra("url")) flUrlEdit.setText(i.getStringExtra("url"));
+            if (i.hasExtra("token")) flTokenEdit.setText(i.getStringExtra("token"));
+            if (i.hasExtra("threads")) flThreadsEdit.setText(String.valueOf(i.getIntExtra("threads", 0)));
+            if (i.hasExtra("net")) flCellularCheck.setChecked("cellular".equals(i.getStringExtra("net")));
+            launchSeed = i.getLongExtra("seed", 0);
+            onStartClicked();
+        }
 
         certText.setText("SHA-256 certyfikatu (reguła ARA-M dla karty programowalnej):\n"
                 + AppInfo.signingCertSha256(this));
@@ -117,9 +163,39 @@ public class FullNetworkActivity extends AppCompatActivity {
             Toast.makeText(this, "Serwis już działa.", Toast.LENGTH_SHORT).show();
             return;
         }
-        Intent serviceIntent = new Intent(this, NetworkCollectionService.class).setAction(NetworkCollectionService.ACTION_START);
+        String profile = (String) profileSpinner.getSelectedItem();
+        Intent serviceIntent = new Intent(this, NetworkCollectionService.class).setAction(NetworkCollectionService.ACTION_START)
+                .putExtra("profile", profile)
+                .putExtra("protocol", (String) protocolSpinner.getSelectedItem())
+                .putExtra("mode", modeEdit.getText().toString().trim())
+                .putExtra("seed", launchSeed != 0 ? launchSeed : System.currentTimeMillis())
+                .putExtra("url", flUrlEdit.getText().toString().trim())
+                .putExtra("token", flTokenEdit.getText().toString().trim())
+                .putExtra("threads", parseInt(flThreadsEdit, 0))
+                .putExtra("net", flCellularCheck.isChecked() ? "cellular" : "default");
+        launchSeed = 0;
         ContextCompat.startForegroundService(this, serviceIntent);
+        applyScreenPolicy(profile);
         Toast.makeText(this, "Uruchomiono zbieranie danych", Toast.LENGTH_SHORT).show();
+    }
+
+    private long launchSeed;
+
+    /** Profile energia i FL: ekran włączony ze stałą jasnością (jak FmlPhone), żeby ekran nie zmieniał wyniku. */
+    private void applyScreenPolicy(String profile) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if ("teren".equals(profile)) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            lp.screenBrightness = 0.5f;
+        }
+        getWindow().setAttributes(lp);
+    }
+
+    private static void select(Spinner sp, String[] items, String value) {
+        for (int k = 0; k < items.length; k++) if (items[k].equals(value)) sp.setSelection(k);
     }
 
     private void stopNetworkService() {
@@ -265,6 +341,9 @@ public class FullNetworkActivity extends AppCompatActivity {
         labelEdit.setText(CollectorSettings.getLabel(this));
         noteEdit.setText(CollectorSettings.getNote(this));
         fillTrafficUi(CollectorSettings.getTrafficConfig(this));
+        select(profileSpinner, PROFILES, CollectorSettings.getProfile(this));
+        flUrlEdit.setText(CollectorSettings.getFlUrl(this));
+        flTokenEdit.setText(CollectorSettings.getFlToken(this));
     }
 
     private void applyPreset(TrafficGenerator.Config c) {
@@ -284,12 +363,20 @@ public class FullNetworkActivity extends AppCompatActivity {
         downloadMaxEdit.setText(String.valueOf(c.downloadMaxS));
         downloadMaxMbEdit.setText(String.valueOf(c.downloadMaxBytes / 1_000_000L));
         budgetEdit.setText(String.valueOf(c.budgetBytes / (1024 * 1024)));
+        uploadCheck.setChecked(c.uploadEnabled);
+        uploadUrlEdit.setText(c.uploadUrl);
+        uploadIntervalEdit.setText(String.valueOf(c.uploadIntervalS));
+        uploadSizesEdit.setText(c.uploadSizes);
+        uploadMaxEdit.setText(String.valueOf(c.uploadMaxS));
     }
 
     private void saveSettings() {
         CollectorSettings.setLabel(this, labelEdit.getText().toString());
         CollectorSettings.setNote(this, noteEdit.getText().toString());
         CollectorSettings.setTrafficConfig(this, trafficConfigFromUi());
+        CollectorSettings.setProfile(this, (String) profileSpinner.getSelectedItem());
+        CollectorSettings.setFlUrl(this, flUrlEdit.getText().toString());
+        CollectorSettings.setFlToken(this, flTokenEdit.getText().toString());
     }
 
     /** Konfiguracja z pól formularza; nazwa presetu zostaje tylko, jeśli wartości się zgadzają. */
@@ -305,9 +392,14 @@ public class FullNetworkActivity extends AppCompatActivity {
         c.downloadMaxS = Math.max(1, parseInt(downloadMaxEdit, c.downloadMaxS));
         c.downloadMaxBytes = Math.max(1, parseInt(downloadMaxMbEdit, 10)) * 1_000_000L;
         c.budgetBytes = Math.max(1, parseInt(budgetEdit, 50)) * 1024L * 1024L;
+        c.uploadEnabled = uploadCheck.isChecked();
+        c.uploadUrl = uploadUrlEdit.getText().toString().trim();
+        c.uploadIntervalS = Math.max(5, parseInt(uploadIntervalEdit, c.uploadIntervalS));
+        c.uploadSizes = uploadSizesEdit.getText().toString().trim();
+        c.uploadMaxS = Math.max(1, parseInt(uploadMaxEdit, c.uploadMaxS));
         c.preset = "custom";
         for (TrafficGenerator.Config p : new TrafficGenerator.Config[]{
-                TrafficGenerator.Config.keepConnected5g(), TrafficGenerator.Config.off()}) {
+                TrafficGenerator.Config.keepConnected5g(), TrafficGenerator.Config.off(), TrafficGenerator.Config.fieldFl()}) {
             if (sameValues(c, p)) c.preset = p.preset;
         }
         return c;
@@ -318,6 +410,8 @@ public class FullNetworkActivity extends AppCompatActivity {
             org.json.JSONObject ja = a.toJson(), jb = b.toJson();
             ja.remove("preset");
             jb.remove("preset");
+            ja.remove("upload_url"); // adres sondy zależy od serwera, nie od presetu
+            jb.remove("upload_url");
             return ja.toString().equals(jb.toString());
         } catch (org.json.JSONException e) {
             return false;

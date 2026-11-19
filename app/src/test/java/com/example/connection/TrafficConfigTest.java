@@ -25,4 +25,27 @@ public class TrafficConfigTest {
         assertFalse(c.anyEnabled());
         assertEquals(0.0, c.worstCaseMbPerHour(), 0.0);
     }
+
+    // 2026-11-08: sonda wysyłania (preset field_fl)
+    @Test
+    public void fieldFlPresetAddsUploadOnlyWithUrl() {
+        TrafficGenerator.Config c = TrafficGenerator.Config.fieldFl();
+        assertTrue(c.uploadEnabled && c.anyEnabled());
+        double base = TrafficGenerator.Config.keepConnected5g().worstCaseMbPerHour();
+        assertEquals(base, c.worstCaseMbPerHour(), 1e-9);   // bez adresu sondy brak ruchu UL
+        c.uploadUrl = "https://example.invalid/fml/probe";
+        double extra = c.worstCaseMbPerHour() - base;       // 120 sond/h × średnio 2 114 219 B
+        assertEquals(120 * (51200 + 1048576 + 5242880) / 3.0 / 1e6, extra, 1e-6);
+    }
+
+    @Test
+    public void uploadSizesParse() {
+        TrafficGenerator.Config c = new TrafficGenerator.Config();
+        c.uploadSizes = "1000, x,-5,2000";
+        long[] s = c.sizes();
+        assertEquals(2, s.length);
+        assertEquals(1000L, s[0]);
+        assertEquals(2000L, s[1]);
+        // toJson() (org.json) nie działa w testach lokalnych – brak tokenu w zapisie sprawdzony w kodzie (grep)
+    }
 }

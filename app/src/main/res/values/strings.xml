@@ -22,4 +22,15 @@
     <string name="download_max_mb_hint">seria [MB]</string>
     <string name="preset_keep">Preset: utrzymuj połączenie (5G)</string>
     <string name="preset_off">Wyłącz ruch</string>
+    <string name="upload_enable">Sonda wysyłania „jak FL” (POST na /probe serwera FL)</string>
+    <string name="upload_url_hint">URL sondy, np. https://serwer/fml/probe</string>
+    <string name="upload_sizes_hint">rozmiary [B], np. 51200,1048576,5242880</string>
+    <string name="preset_field">Preset: teren – FL</string>
+    <string name="fl_title">Profil sesji, scenariusz i klient FL</string>
+    <string name="profile_hint">Profil: teren – pełny zapis (komórki co 1 s, GNSS, czujniki); energia i FL – zapis lekki (tylko wywołania zwrotne telefonii), ekran włączony ze stałą jasnością.</string>
+    <string name="mode_hint">Tryb sieci do 5.1 / 5.5 (samolot, wifi, lte, 5g, bez_uslugi)</string>
+    <string name="fl_url_hint">Adres mostu FL, np. https://serwer/fml</string>
+    <string name="fl_token_hint">Token mostu FL (także dla sondy UL)</string>
+    <string name="fl_threads_hint">Wątki (0 = z polecenia)</string>
+    <string name="fl_cellular">FL przez sieć komórkową (odznacz: sieć domyślna, np. Wi-Fi)</string>
 </resources>

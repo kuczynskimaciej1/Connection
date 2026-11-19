@@ -44,6 +44,14 @@ public class TrafficGenerator {
         public long downloadMaxBytes = 10L * 1024 * 1024;
         public long budgetBytes = 50L * 1024 * 1024;
         public String preset = "custom";
+        // 2026-11-08: sonda wysyłania „jak FL” (POST na /probe mostu FML_sim; rozmiary rotacyjnie)
+        public boolean uploadEnabled;
+        public String uploadUrl = "";      // np. https://serwer/fml/probe
+        public String uploadToken = "";    // nie trafia do nagłówka sesji
+        public String uploadPhone = "";    // etykieta telefonu (ustawiana przy starcie sesji)
+        public int uploadIntervalS = 30;
+        public String uploadSizes = "51200,1048576,5242880";
+        public int uploadMaxS = 5;
 
         /**
          * "Utrzymuj połączenie (5G)": RTT co 2 s utrzymuje RRC_CONNECTED (timer nieaktywności
@@ -68,6 +76,18 @@ public class TrafficGenerator {
             return c;
         }
 
+        /**
+         * "Teren – FL" (2026-11-08, plan terenowy 4.3): RTT co 2 s, pobieranie co 60 s (do 5 s / 8 MB),
+         * wysyłanie co 30 s rotacyjnie 50 KB / 1 MB / 5 MB (do 5 s) na serwer FL. Adres i token sondy UL
+         * trzeba wpisać. Limit sesji 3 GB.
+         */
+        public static Config fieldFl() {
+            Config c = keepConnected5g();
+            c.preset = "field_fl";
+            c.uploadEnabled = true;
+            return c;
+        }
+
         public static Config off() {
             Config c = new Config();
             c.preset = "off";
@@ -81,11 +101,32 @@ public class TrafficGenerator {
             if (downloadEnabled && !downloadUrl.isEmpty()) {
                 mb += 3600.0 / Math.max(30, downloadIntervalS) * downloadMaxBytes / 1e6;
             }
+            if (uploadEnabled && !uploadUrl.isEmpty()) {
+                long[] sz = sizes();
+                double mean = 0;
+                for (long v : sz) mean += v;
+                mean /= Math.max(1, sz.length);
+                mb += 3600.0 / Math.max(5, uploadIntervalS) * mean / 1e6;
+            }
             return mb;
         }
 
         public boolean anyEnabled() {
-            return latencyEnabled || downloadEnabled;
+            return latencyEnabled || downloadEnabled || uploadEnabled;
+        }
+
+        public long[] sizes() {
+            String[] p = uploadSizes.split(",");
+            long[] r = new long[p.length];
+            int n = 0;
+            for (String v : p) {
+                try {
+                    long x = Long.parseLong(v.trim());
+                    if (x > 0) r[n++] = x;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            return java.util.Arrays.copyOf(r, n);
         }
 
         public JSONObject toJson() throws JSONException {
@@ -101,6 +142,11 @@ public class TrafficGenerator {
             o.put("download_max_bytes", downloadMaxBytes);
             o.put("budget_bytes", budgetBytes);
             o.put("preset", preset);
+            o.put("upload_enabled", uploadEnabled);
+            o.put("upload_url", uploadUrl);
+            o.put("upload_interval_s", uploadIntervalS);
+            o.put("upload_sizes", uploadSizes);
+            o.put("upload_max_s", uploadMaxS);
             return o;
         }
     }
@@ -140,6 +186,9 @@ public class TrafficGenerator {
         }
         if (config.downloadEnabled && !config.downloadUrl.isEmpty()) {
             executor.scheduleWithFixedDelay(this::download, 15, Math.max(30, config.downloadIntervalS), TimeUnit.SECONDS);
+        }
+        if (config.uploadEnabled && !config.uploadUrl.isEmpty() && config.sizes().length > 0) {
+            executor.scheduleWithFixedDelay(this::upload, 25, Math.max(5, config.uploadIntervalS), TimeUnit.SECONDS);
         }
     }
 
@@ -272,6 +321,89 @@ public class TrafficGenerator {
         }
     }
 
+    private int uploadSeq;
+    private JSONObject lastUpload;
+    private static final byte[] PAYLOAD = new byte[64 * 1024];
+
+    static {
+        new java.util.Random(20261108).nextBytes(PAYLOAD); // losowe – kompresja w sieci nie skraca przesyłu
+    }
+
+    /** Sonda wysyłania: POST N bajtów na /probe przez sieć komórkową, do uploadMaxS sekund. */
+    private void upload() {
+        long[] sz = config.sizes();
+        long n = sz[uploadSeq % sz.length];
+        int id = uploadSeq++;
+        if (!reserve(n)) return;
+        Network net = cellular.get();
+        JSONObject r = new JSONObject();
+        long sent = 0;
+        long startNs = SystemClock.elapsedRealtimeNanos();
+        long deadlineNs = startNs + config.uploadMaxS * 1_000_000_000L;
+        boolean timedOut = false;
+        try {
+            r.put("id", id).put("bytes_planned", n).put("start_wall_ms", System.currentTimeMillis());
+            if (net == null) throw new IllegalStateException("no_cellular_network");
+            String sep = config.uploadUrl.contains("?") ? "&" : "?";
+            URL u = new URL(config.uploadUrl + sep + "phone=" + java.net.URLEncoder.encode(config.uploadPhone, "UTF-8") + "&id=" + id);
+            HttpURLConnection c = (HttpURLConnection) net.openConnection(u);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(Math.max(5000, config.uploadMaxS * 1000));
+            c.setFixedLengthStreamingMode(n);
+            c.setRequestProperty("X-FML-Token", config.uploadToken);
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            try {
+                try (java.io.OutputStream os = c.getOutputStream()) {
+                    while (sent < n) {
+                        if (SystemClock.elapsedRealtimeNanos() > deadlineNs) {
+                            timedOut = true;
+                            break;
+                        }
+                        int k = (int) Math.min(PAYLOAD.length, n - sent);
+                        os.write(PAYLOAD, 0, k);
+                        sent += k;
+                    }
+                }
+                if (!timedOut) {
+                    r.put("http_status", c.getResponseCode());
+                    try (InputStream in = c.getInputStream()) {
+                        byte[] buf = new byte[512];
+                        int len = in.read(buf);
+                        if (len > 0) r.put("server", new JSONObject(new String(buf, 0, len, "UTF-8")));
+                    } catch (Exception ignored) {
+                    }
+                }
+            } finally {
+                c.disconnect();
+            }
+            r.put("ok", !timedOut && r.optInt("http_status") == 200);
+            if (timedOut) r.put("error", "timeout_" + config.uploadMaxS + "s");
+        } catch (Exception e) {
+            try {
+                r.put("ok", false).put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+            } catch (JSONException ignored) {
+            }
+        }
+        long endNs = SystemClock.elapsedRealtimeNanos();
+        try {
+            r.put("bytes_written", sent).put("duration_ms", (endNs - startNs) / 1e6);
+            if (r.optBoolean("ok") && endNs > startNs) r.put("throughput_mbps", sent * 8 / 1e6 / ((endNs - startNs) / 1e9));
+        } catch (JSONException ignored) {
+        }
+        synchronized (lock) {
+            bytesUsed += sent + 600;
+            lastUpload = r;
+            JSONObject e = simpleEvent("upload_finished");
+            try {
+                e.put("result", r);
+            } catch (JSONException ignored) {
+            }
+            pendingEvents.add(e);
+        }
+    }
+
     private static JSONObject simpleEvent(String type) {
         JSONObject o = new JSONObject();
         try {
@@ -298,6 +430,7 @@ public class TrafficGenerator {
             json.put("session_bytes_used", bytesUsed);
             json.put("budget_exhausted", budgetExhausted);
             if (lastDownload != null) json.put("last_download", lastDownload);
+            if (lastUpload != null) json.put("last_upload", lastUpload);
 
             while (!pendingEvents.isEmpty()) {
                 JSONObject e = pendingEvents.poll();

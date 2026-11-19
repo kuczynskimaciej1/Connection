@@ -128,3 +128,33 @@ and `physical_channels` sections (now `privileged`), top-level `hidden_5g_csi_*`
 `timestamp_ms_since_boot` (it was always milliseconds). Fixed: connectivity callback never registered,
 location providers overwriting each other, stale `getLastKnownLocation` at start, scheduler drift,
 callbacks racing on the main thread, no permission check before start.
+
+## Changes in v4 (schema 4, 2026-11-08) – unified with FmlPhone
+
+All v3 fields are unchanged (the `article/` pipeline keeps working on the common part). New:
+
+* **Header:** `profile` (`teren` | `energia` | `fl`), `light_logging` (true for `energia`/`fl`),
+  `workload` (protocol, mode, seed, bridge URL, threads, `net`, defer settings; the token is never written),
+  `compute_static` (`soc`, `cores`, `max_khz[]`), `settings.traffic_generator` gains `upload_*` fields
+  (URL, interval, sizes, max seconds; no token).
+* **Every sample:** `profile`; `compute` (`thermal_status`, `headroom_10s`, `proc_cpu_ms`, `work_ops`,
+  `freq_khz[]` per core from sysfs, −1 if unreadable); `workload` (only when a protocol runs:
+  `protocol`, `step`, `phase`, `threads`, `duty`, `status`; for `flower` also `fl.rounds_ok`,
+  `fl.rounds_failed`, `fl.rounds_finished[]` with per-round `bytes_down`, `bytes_up`, `wait_ms`,
+  `download_ms`, `train_ms`, `defer_ms`, `upload_ms`, `network`, `rsrp_before_upload`, `ok`, `error`).
+* **Light logging** (`energia`, `fl`): no GNSS, no motion sensors, no forced `requestCellInfoUpdate`
+  every second (telephony callbacks only) – their own power draw would bias energy measurements.
+  The screen is kept on at fixed brightness (as in FmlPhone), which also keeps signal reports enabled
+  without a charger.
+* **Upload probe** (traffic generator, preset `field_fl`): every N s a POST of rotating size
+  (default 51200 / 1048576 / 5242880 B, random bytes) to `<bridge>/probe` over the **cellular** network,
+  stopped after `upload_max_s`; event `upload_finished` with `bytes_planned`, `bytes_written`,
+  `duration_ms`, `throughput_mbps`, `http_status`, `server.recv_s` (server-side receive time), `ok`, `error`.
+* **Events:** `workload_started`, `workload_finished`, `workload_error`, `step`, `fl_phase`, `abort`,
+  `warning`, `upload_finished`.
+* **Protocols** (from FmlPhone): `rest` (5.1, 2 + 10 min), `noservice` (5.5, 2 + 15 min, mode label e.g.
+  `bez_uslugi`), `load` (5.2, threads × duty grid, seeded order), `throttle` (5.2b), `flower`
+  (FL client via the bridge; client data in `Android/data/com.example.connection/files/fl/client.bin`).
+* **adb start:** `adb shell am start -n com.example.connection/.FullNetworkActivity --es profile energia
+  --es protocol load --es label Rozowy --el seed 1` (FL: `--es profile fl --es protocol flower --es url
+  https://… --es token … --es net cellular`).

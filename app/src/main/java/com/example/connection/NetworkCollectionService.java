@@ -58,7 +58,7 @@ public class NetworkCollectionService extends Service {
 
     public static final String ACTION_START = "START";
     public static final String ACTION_STOP = "STOP";
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4; // 2026-11-08: + profile, compute, workload/fl, sonda UL
 
     private static final String TAG = "NetworkService";
     private static final String CHANNEL_ID = "NetworkMonitorChannel";
@@ -98,6 +98,10 @@ public class NetworkCollectionService extends Service {
     private DeviceStateCollector deviceState;
     private TrafficCollector traffic;
     private TrafficGenerator trafficGenerator;
+    private ComputeCollector compute;
+    private Workload workload;
+    private String profile = "teren";
+    private Workload.Config workloadConfig = new Workload.Config();
 
     private BasicCallback basicCallback;
     private PrivilegedCallback privilegedCallback;
@@ -139,6 +143,13 @@ public class NetworkCollectionService extends Service {
         }
         if (!running) {
             running = true;
+            // Profil i obciążenie z intencji (adb / ekran); bez nich – profil z ustawień, bez obciążenia
+            if (intent != null && intent.hasExtra("profile")) profile = intent.getStringExtra("profile");
+            else profile = CollectorSettings.getProfile(this);
+            if (intent != null && intent.hasExtra("label")) CollectorSettings.setLabel(this, intent.getStringExtra("label"));
+            workloadConfig = Workload.Config.fromIntent(intent);
+            if (workloadConfig.url.isEmpty()) workloadConfig.url = CollectorSettings.getFlUrl(this);
+            if (workloadConfig.token.isEmpty()) workloadConfig.token = CollectorSettings.getFlToken(this);
             worker.post(this::startSession);
         }
         // Bez automatycznego wznawiania: restart przez system dałby nową sesję bez wiedzy użytkownika.
@@ -196,11 +207,17 @@ public class NetworkCollectionService extends Service {
                         }
                     });
             TrafficGenerator.Config tgConfig = CollectorSettings.getTrafficConfig(this);
+            compute = new ComputeCollector(this);
+            boolean light = isLight();
 
             registerTelephonyCallbacks();
-            sensors.start(worker);
-            location.start(workerThread.getLooper());
-            connectivity.start(worker, tgConfig.anyEnabled());
+            // Profil lekki (energia, FL): bez czujników i GNSS – ich pobór zaburzałby pomiar energii
+            if (!light) {
+                sensors.start(worker);
+                location.start(workerThread.getLooper());
+            }
+            boolean flCellular = "flower".equals(workloadConfig.protocol) && "cellular".equals(workloadConfig.net);
+            connectivity.start(worker, tgConfig.anyEnabled() || flCellular);
 
             // Stan początkowy (callbacki zwykle przychodzą od razu, ale nie zawsze)
             ServiceState ss = tm.getServiceState();
@@ -218,6 +235,8 @@ public class NetworkCollectionService extends Service {
             currentFilePath = writer.getCurrentFile().getAbsolutePath();
 
             trafficGenerator.start();
+            workload = new Workload(this, workloadConfig, connectivity::getCellularNetwork, this::currentRsrp);
+            workload.start();
             sessionActive = true;
             events.add("session_started", null);
 
@@ -249,12 +268,30 @@ public class NetworkCollectionService extends Service {
             if (carrierCallback != null) tm.unregisterTelephonyCallback(carrierCallback);
         }
         if (trafficGenerator != null) trafficGenerator.stop();
+        if (workload != null) workload.stop();
         if (sensors != null) sensors.stop();
         if (location != null) location.stop();
         if (connectivity != null) connectivity.stop();
         if (writer != null) writer.close();
         releaseWakeLock();
         liveStatus = "Zatrzymano. Zapisano " + (writer != null ? writer.getRecords() : 0) + " rekordów.";
+    }
+
+    private boolean isLight() {
+        return !"teren".equals(profile);
+    }
+
+    /** RSRP komórki obsługującej (LTE lub NR SS-RSRP) z ostatniego SignalStrength; Integer.MIN_VALUE, gdy brak. */
+    private int currentRsrp() {
+        SignalStrength ss = signal == null ? null : signal.getLast();
+        if (ss == null) return Integer.MIN_VALUE;
+        for (android.telephony.CellSignalStrength c : ss.getCellSignalStrengths()) {
+            int v = Integer.MAX_VALUE;
+            if (c instanceof android.telephony.CellSignalStrengthNr) v = ((android.telephony.CellSignalStrengthNr) c).getSsRsrp();
+            else if (c instanceof android.telephony.CellSignalStrengthLte) v = ((android.telephony.CellSignalStrengthLte) c).getRsrp();
+            if (v != Integer.MAX_VALUE && v != android.telephony.CellInfo.UNAVAILABLE) return v;
+        }
+        return Integer.MIN_VALUE;
     }
 
     private void releaseWakeLock() {
@@ -279,6 +316,10 @@ public class NetworkCollectionService extends Service {
         h.put("sim", sim.collectStatic());
         h.put("device_state", deviceState.collectStatic());
         h.put("permissions", AppInfo.permissions(this));
+        h.put("profile", profile);
+        h.put("light_logging", isLight());
+        h.put("workload", workloadConfig.toJson());
+        h.put("compute_static", compute.collectStatic());
         h.put("telephony_callbacks", callbackStatus);
         JSONObject settings = new JSONObject();
         settings.put("heartbeat_ms", HEARTBEAT_MS);
@@ -310,7 +351,7 @@ public class NetworkCollectionService extends Service {
                 signal.update(polled, "poll");
             }
             writeRecord(scheduled, "heartbeat");
-            requestCellInfo();
+            if (!isLight()) requestCellInfo(); // profil lekki: tylko wywołania zwrotne, bez wymuszania pomiaru
             maybeUpdateNotification();
         } catch (Exception e) {
             Log.e(TAG, "Błąd rekordu", e);
@@ -375,6 +416,9 @@ public class NetworkCollectionService extends Service {
         r.put("sensors", sensors.collect());
         r.put("traffic", traffic.collect());
         r.put("traffic_generator", trafficGenerator.collect());
+        r.put("profile", profile);
+        r.put("compute", compute.collect(workload == null ? 0 : workload.workOps()));
+        if (workload != null && workload.active()) r.put("workload", workload.collect(events));
         r.put("events", events.drain());
 
         writer.write(r);
@@ -653,6 +697,8 @@ public class NetworkCollectionService extends Service {
         if (meta != null) {
             sb.append("\nEkran: ").append(meta.optBoolean("screen_interactive") ? "ON" : "OFF");
         }
+        if (workload != null && workload.active()) sb.append("\nObciążenie: ").append(workload.status());
+        sb.append("\nProfil: ").append(profile);
         liveStatus = sb.toString();
     }
 
