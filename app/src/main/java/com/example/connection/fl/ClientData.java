@@ -23,6 +23,9 @@ public final class ClientData {
         ByteBuffer b = ByteBuffer.wrap(Files.readAllBytes(Paths.get(path))).order(ByteOrder.LITTLE_ENDIAN);
         if (b.getInt() != 0x444C4D46) throw new IOException("to nie jest plik FMLD: " + path);
         int n = b.getInt(), dim = b.getInt();
+        // Przed alokacją: rozmiary dodatnie i zgodne z długością pliku (chroni przed OutOfMemoryError)
+        if (n <= 0 || dim <= 0 || (long) n * dim * 4 + (long) n * 4 != b.remaining())
+            throw new IOException("niezgodne rozmiary w pliku FMLD: n=" + n + ", dim=" + dim + ", bajty=" + b.remaining());
         float[] x = new float[n * dim];
         b.asFloatBuffer().get(x);
         b.position(b.position() + 4 * x.length);

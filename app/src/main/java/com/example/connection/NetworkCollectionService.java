@@ -148,8 +148,11 @@ public class NetworkCollectionService extends Service {
             else profile = CollectorSettings.getProfile(this);
             if (intent != null && intent.hasExtra("label")) CollectorSettings.setLabel(this, intent.getStringExtra("label"));
             workloadConfig = Workload.Config.fromIntent(intent);
-            if (workloadConfig.url.isEmpty()) workloadConfig.url = CollectorSettings.getFlUrl(this);
-            if (workloadConfig.token.isEmpty()) workloadConfig.token = CollectorSettings.getFlToken(this);
+            // Zapisany token tylko razem z zapisanym adresem – nigdy na adres podany w intencji
+            if (workloadConfig.url.isEmpty()) {
+                workloadConfig.url = CollectorSettings.getFlUrl(this);
+                if (workloadConfig.token.isEmpty()) workloadConfig.token = CollectorSettings.getFlToken(this);
+            }
             worker.post(this::startSession);
         }
         // Bez automatycznego wznawiania: restart przez system dałby nową sesję bez wiedzy użytkownika.

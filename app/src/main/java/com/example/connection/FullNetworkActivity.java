@@ -117,8 +117,10 @@ public class FullNetworkActivity extends AppCompatActivity {
 
         // Uruchomienie z adb (jak w FmlPhone): am start -n com.example.connection/.FullNetworkActivity
         //   --es profile energia --es protocol load --es label Rozowy --el seed 1 [--es url … --es token … --es net cellular]
+        // Tylko w buildzie debug (adb): aktywność jest eksportowana, więc w wydaniu inne aplikacje nie mogą
+        // uruchomić sesji ani zmienić adresu serwera FL.
         Intent i = getIntent();
-        if (i != null && i.hasExtra("profile")) {
+        if (BuildConfig.DEBUG && i != null && i.hasExtra("profile")) {
             if (i.hasExtra("label")) labelEdit.setText(i.getStringExtra("label"));
             if (i.hasExtra("note")) noteEdit.setText(i.getStringExtra("note"));
             select(profileSpinner, PROFILES, i.getStringExtra("profile"));
@@ -126,6 +128,8 @@ public class FullNetworkActivity extends AppCompatActivity {
             if (i.hasExtra("mode")) modeEdit.setText(i.getStringExtra("mode"));
             if (i.hasExtra("url")) flUrlEdit.setText(i.getStringExtra("url"));
             if (i.hasExtra("token")) flTokenEdit.setText(i.getStringExtra("token"));
+            // Nowy adres bez tokenu: nie wysyłać zapisanego tokenu na adres podany z zewnątrz
+            else if (i.hasExtra("url")) flTokenEdit.setText("");
             if (i.hasExtra("threads")) flThreadsEdit.setText(String.valueOf(i.getIntExtra("threads", 0)));
             if (i.hasExtra("net")) flCellularCheck.setChecked("cellular".equals(i.getStringExtra("net")));
             launchSeed = i.getLongExtra("seed", 0);

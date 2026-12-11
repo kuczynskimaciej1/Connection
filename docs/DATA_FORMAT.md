@@ -1,6 +1,7 @@
-# Connection – session file format (schema v3)
+# Connection – session file format (schema v4)
 
-App version 3.0. One measurement session = one or more files in
+App version 4.x (schema 4). The v3 description below is still valid for all common fields;
+additions of schema 4 are listed in "Changes in v4" at the end. One measurement session = one or more files in
 `/sdcard/Android/data/com.example.connection/files/sessions/`:
 
 ```
@@ -38,7 +39,7 @@ same cell measurement. Deduplicate on `cells[].timestamp_ms_since_boot` (or use
 
 | Field | Content |
 |---|---|
-| `schema_version` | 3 |
+| `schema_version` | 4 (3 in files from app 3.0) |
 | `session_id` | UUID, also in every sample |
 | `label`, `note` | Phone label (e.g. "Różowy") and free-text note entered in the app |
 | `start_wall_ms`, `start_elapsed_ms`, `timezone`, `timezone_offset_ms` | Session start |
@@ -155,6 +156,14 @@ All v3 fields are unchanged (the `article/` pipeline keeps working on the common
 * **Protocols** (from FmlPhone): `rest` (5.1, 2 + 10 min), `noservice` (5.5, 2 + 15 min, mode label e.g.
   `bez_uslugi`), `load` (5.2, threads × duty grid, seeded order), `throttle` (5.2b), `flower`
   (FL client via the bridge; client data in `Android/data/com.example.connection/files/fl/client.bin`).
-* **adb start:** `adb shell am start -n com.example.connection/.FullNetworkActivity --es profile energia
+* **adb start (debug build only since 4.0.1):** `adb shell am start -n com.example.connection/.FullNetworkActivity --es profile energia
   --es protocol load --es label Rozowy --el seed 1` (FL: `--es profile fl --es protocol flower --es url
   https://… --es token … --es net cellular`).
+
+## Changes in 4.0.1 (2026-12-11, no schema change)
+
+* `fl.rounds_finished[]`: a round whose upload got an HTTP error is now reported **once** (earlier twice,
+  so `fl.rounds_failed` and `rounds_finished` double-counted such rounds in files written by 4.0).
+* Starting a session with intent extras (adb) works only in the debug build; an intent that sets `url`
+  without `token` no longer reuses the stored token.
+* Plain HTTP to the FL bridge is allowed only in the debug build (network security config).

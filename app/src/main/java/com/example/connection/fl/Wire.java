@@ -52,22 +52,31 @@ public final class Wire {
         for (String line : head.split("\n")) {
             if (line.isEmpty()) continue;
             int eq = line.indexOf('=');
+            if (eq <= 0) throw new IOException("zły wiersz nagłówka: " + line);
             String k = line.substring(0, eq), v = line.substring(eq + 1);
             if (!k.equals("array")) {
                 w.meta.put(k, v);
                 continue;
             }
             int colon = v.lastIndexOf(':');
+            if (colon <= 0) throw new IOException("zły opis tablicy: " + v);
             String[] dims = v.substring(colon + 1).split(",");
             int[] shape = new int[dims.length];
-            int n = 1;
+            long n = 1;
             for (int i = 0; i < dims.length; i++) {
-                shape[i] = Integer.parseInt(dims[i]);
+                try {
+                    shape[i] = Integer.parseInt(dims[i].trim());
+                } catch (NumberFormatException e) {
+                    throw new IOException("zły wymiar tablicy: " + v);
+                }
+                if (shape[i] <= 0) throw new IOException("niedodatni wymiar tablicy: " + v);
                 n *= shape[i];
+                // Przed alokacją: tablica musi mieścić się w pozostałych bajtach (chroni przed OutOfMemoryError)
+                if (4 * n > bb.remaining()) throw new IOException("tablica " + v + " dłuższa niż dane");
             }
-            float[] data = new float[n];
+            float[] data = new float[(int) n];
             bb.asFloatBuffer().get(data);
-            bb.position(bb.position() + 4 * n);
+            bb.position(bb.position() + 4 * data.length);
             w.add(v.substring(0, colon), shape, data);
         }
         if (bb.remaining() != 0) throw new IOException("nadmiarowe bajty: " + bb.remaining());

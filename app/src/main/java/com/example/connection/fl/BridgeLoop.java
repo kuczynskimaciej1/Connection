@@ -63,6 +63,7 @@ public final class BridgeLoop {
         int errors = 0;
         while (!ph.stopped()) {
             JSONObject st = new JSONObject();
+            boolean reported = false;
             long tWait = SystemClock.elapsedRealtime();
             try {
                 ph.phase("fl_wait");
@@ -111,6 +112,7 @@ public final class BridgeLoop {
                         .put("rsrp_before_upload", rsrpBefore == Integer.MIN_VALUE ? JSONObject.NULL : rsrpBefore)
                         .put("ok", code == 200);
                 ph.round(st);
+                reported = true;
                 if (code != 200) throw new IOException("POST /result: HTTP " + code);
                 ph.log("wysłano " + out.length + " B, trening " + res.meta.get("wall-s") + " s, strata " + res.meta.get("train-loss"));
                 errors = 0;
@@ -119,11 +121,14 @@ public final class BridgeLoop {
             } catch (Exception e) {
                 ph.log("błąd: " + e);
                 ph.phase("fl_error");
-                try {
-                    st.put("ok", false).put("error", e.toString()).put("network", networkName)
-                            .put("failed_after_ms", SystemClock.elapsedRealtime() - tWait);
-                    ph.round(st);
-                } catch (JSONException ignored) {
+                // Runda zgłaszana dokładnie raz: gdy już trafiła do statystyk (błąd HTTP przy wysyłce), nie dublujemy jej
+                if (!reported) {
+                    try {
+                        st.put("ok", false).put("error", e.toString()).put("network", networkName)
+                                .put("failed_after_ms", SystemClock.elapsedRealtime() - tWait);
+                        ph.round(st);
+                    } catch (JSONException ignored) {
+                    }
                 }
                 try {
                     Thread.sleep(Math.min(30_000, 2_000L << Math.min(errors++, 4)));
